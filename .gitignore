@@ -1,0 +1,21 @@
+# Credentials: never commit
+**/secrets.h
+.env
+*.pem
+
+# Biological recordings / personal data: never commit (see docs/04-electrical-safety.md, data handling)
+recordings/
+*.wav.raw
+*_recording.csv
+*_session.csv
+
+# Build outputs
+build/
+tests/host/nc_tests
+*.bin
+*.elf
+*.map
+__pycache__/
+.vscode/
+.idea/
+.DS_Store
