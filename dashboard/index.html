@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111214">
+<title>NeuroCraft Dashboard</title>
+<!--
+  NeuroCraft caregiver / technician dashboard.
+  Served gzipped by the Main ESP32 at http://192.168.4.1/ (see tools/build_dashboard.py).
+  Self-contained: no CDN, no external fonts - the access point has no internet.
+  API reference: docs/08-dashboard-and-api.md
+-->
+<style>
+:root{
+  color-scheme:dark;
+  --bg:#111214;--surface-1:#191919;--surface-2:#222326;--line:#333539;
+  --text-primary:#efefef;--text-secondary:#9c9c9c;
+  --series-1:#338ced;--series-2:#e76624;
+  --good:#0aac23;--warn:#d28e05;--bad:#eb6263;--accent:#338ced;
+  --radius:12px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text-primary);
+  font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+header{position:sticky;top:0;z-index:5;background:rgba(17,18,20,.96);border-bottom:1px solid var(--line);
+  padding:10px 14px calc(6px) 14px}
+.brand{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.brand h1{font-size:17px;margin:0;font-weight:650;letter-spacing:.2px}
+.conn{font-size:12px;color:var(--text-secondary)}
+nav{display:flex;gap:6px;overflow-x:auto;margin-top:8px;scrollbar-width:none}
+nav::-webkit-scrollbar{display:none}
+nav button{flex:0 0 auto;background:var(--surface-2);color:var(--text-secondary);border:1px solid var(--line);
+  border-radius:999px;padding:7px 13px;font-size:14px}
+nav button[aria-selected=true]{background:var(--accent);color:#fff;border-color:var(--accent)}
+main{padding:12px 12px 90px;max-width:760px;margin:0 auto}
+section{display:none}section.active{display:block}
+.card{background:var(--surface-1);border:1px solid var(--line);border-radius:var(--radius);padding:14px;margin-bottom:12px}
+.card h2{font-size:15px;margin:0 0 10px;font-weight:650}
+.card h3{font-size:13px;margin:12px 0 6px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;letter-spacing:.5px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.tile{background:var(--surface-2);border-radius:10px;padding:10px}
+.tile .k{font-size:12px;color:var(--text-secondary)}
+.tile .v{font-size:18px;font-weight:650;font-variant-numeric:tabular-nums;word-break:break-word}
+.phrase{font-size:26px;font-weight:700;margin:4px 0 2px}
+.muted{color:var(--text-secondary);font-size:13px}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:3px 10px;border-radius:999px;background:var(--surface-2)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--text-secondary)}
+.ok .dot{background:var(--good)}.warn .dot{background:var(--warn)}.bad .dot{background:var(--bad)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button.btn{background:var(--surface-2);color:var(--text-primary);border:1px solid var(--line);border-radius:10px;
+  padding:11px 14px;font-size:15px;min-height:44px}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.danger{border-color:var(--bad);color:var(--bad)}
+button:disabled{opacity:.5}
+.field{display:grid;grid-template-columns:1fr 110px;gap:4px 10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.field:last-child{border-bottom:0}
+.field label{font-size:14px}
+.field small{grid-column:1/-1;color:var(--text-secondary);font-size:12px}
+input[type=number],input[type=text],input[type=password],select{width:100%;background:var(--surface-2);color:var(--text-primary);
+  border:1px solid var(--line);border-radius:8px;padding:9px;font-size:16px}
+input[type=range]{width:100%}
+input.invalid{border-color:var(--bad)}
+canvas{width:100%;height:170px;display:block;background:var(--surface-1);border-radius:8px;touch-action:pan-y}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--text-secondary);margin:6px 0 2px}
+.legend i{display:inline-block;width:14px;height:2px;vertical-align:middle;margin-right:5px}
+.legend i.dash{background:none;border-top:2px dashed var(--text-secondary);height:0}
+.tip{position:absolute;pointer-events:none;background:var(--surface-2);border:1px solid var(--line);border-radius:8px;
+  padding:6px 8px;font-size:12px;display:none;white-space:nowrap;z-index:3}
+.chartwrap{position:relative}
+table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums;display:block;overflow-x:auto}
+td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left}
+th{color:var(--text-secondary);font-weight:600}
+.log{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;max-height:220px;overflow:auto}
+.toast{position:fixed;left:12px;right:12px;bottom:14px;margin:auto;max-width:560px;background:var(--surface-2);
+  border:1px solid var(--line);border-left:4px solid var(--accent);padding:12px 14px;border-radius:10px;display:none;z-index:10}
+.toast.err{border-left-color:var(--bad)}
+.banner{border-left:4px solid var(--warn);background:var(--surface-2);padding:10px 12px;border-radius:8px;font-size:13px;margin-bottom:10px}
+.phr{display:grid;grid-template-columns:20px minmax(0,1fr) 52px 30px 30px 30px;gap:5px;align-items:center;margin-bottom:6px}
+.phr button{min-height:38px;padding:0;border-radius:8px;background:var(--surface-2);color:var(--text-primary);border:1px solid var(--line)}
+.state{font-weight:650}
+.sim{display:none;background:var(--warn);color:#111;font-weight:700;text-align:center;padding:4px;font-size:13px}
+</style>
+</head>
+<body>
+<div class="sim" id="simBanner">SIMULATED DATA - mock server, not real sensor readings</div>
+<header>
+  <div class="brand">
+    <h1>NeuroCraft</h1>
+    <span class="conn" id="conn">connecting...</span>
+  </div>
+  <nav role="tablist" id="tabs">
+    <button role="tab" data-tab="home" aria-selected="true">Home</button>
+    <button role="tab" data-tab="live">Live</button>
+    <button role="tab" data-tab="cal">Calibrate</button>
+    <button role="tab" data-tab="settings">Settings</button>
+    <button role="tab" data-tab="phrases">Phrases</button>
+    <button role="tab" data-tab="speaker">Speaker</button>
+    <button role="tab" data-tab="system">System</button>
+  </nav>
+</header>
+
+<main>
+<!-- ======================= HOME ======================= -->
+<section id="home" class="active">
+  <div class="card">
+    <div class="muted">Current phrase <span id="hPos"></span></div>
+    <div class="phrase" id="hPhrase">-</div>
+    <div class="row" style="margin-top:6px">
+      <span class="pill" id="hStatus"><span class="dot"></span><span>-</span></span>
+    </div>
+  </div>
+  <div class="card">
+    <h2>System status</h2>
+    <div class="grid">
+      <div class="tile"><div class="k">Main unit</div><div class="v" id="hMain">-</div></div>
+      <div class="tile"><div class="k">Speaker unit</div><div class="v" id="hSpk">-</div></div>
+      <div class="tile"><div class="k">Eye sensor</div><div class="v" id="hEye">-</div></div>
+      <div class="tile"><div class="k">Jaw sensor (AD8232)</div><div class="v" id="hJaw">-</div></div>
+      <div class="tile"><div class="k">Last selection</div><div class="v" id="hTx">-</div></div>
+      <div class="tile"><div class="k">Configuration</div><div class="v" id="hCfg">-</div></div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Manual test</h2>
+    <p class="muted">Injects the same events the sensors produce. Use for checking navigation and the speaker link without electrodes.</p>
+    <div class="row">
+      <button class="btn" onclick="post('/api/test',{event:'next'})">Test NEXT</button>
+      <button class="btn primary" onclick="post('/api/test',{event:'select'})">Test SELECT + speak</button>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Event log</h2>
+    <div class="log" id="log"></div>
+  </div>
+</section>
+
+<!-- ======================= LIVE ======================= -->
+<section id="live">
+  <div class="card">
+    <h2>Eye sensor <span class="muted" id="lEyeState"></span></h2>
+    <div class="row" style="margin-bottom:6px">
+      <label class="muted"><input type="radio" name="eyeView" value="act" checked> Detector input</label>
+      <label class="muted"><input type="radio" name="eyeView" value="sig"> Signal &amp; baseline</label>
+    </div>
+    <div class="chartwrap"><canvas id="cEye"></canvas><div class="tip" id="tEye"></div></div>
+    <div class="legend" id="lgEye"></div>
+    <table><tr><th>Raw ADC</th><th>Filtered</th><th>Baseline</th><th>Activation</th><th>Threshold</th></tr>
+      <tr><td id="eRaw">-</td><td id="eFilt">-</td><td id="eBase">-</td><td id="eAct">-</td><td id="eThr">-</td></tr></table>
+    <p class="muted" id="eNote"></p>
+  </div>
+  <div class="card">
+    <h2>Jaw sensor (AD8232) <span class="muted" id="lJawState"></span></h2>
+    <div class="row" style="margin-bottom:6px">
+      <label class="muted"><input type="radio" name="jawView" value="act" checked> Envelope (detector input)</label>
+      <label class="muted"><input type="radio" name="jawView" value="sig"> Raw output</label>
+    </div>
+    <div class="chartwrap"><canvas id="cJaw"></canvas><div class="tip" id="tJaw"></div></div>
+    <div class="legend" id="lgJaw"></div>
+    <table><tr><th>Raw ADC</th><th>Baseline</th><th>Deviation</th><th>Envelope</th><th>Threshold</th><th>Leads</th></tr>
+      <tr><td id="jRaw">-</td><td id="jBase">-</td><td id="jDev">-</td><td id="jEnv">-</td><td id="jThr">-</td><td id="jLo">-</td></tr></table>
+    <p class="muted">Noise floor (idle envelope): <b id="jNoise">-</b>. The AD8232 is an ECG front end; its jaw-EMG response is experimental. See the Signal Processing doc.</p>
+  </div>
+  <div class="card">
+    <h2>Counters</h2>
+    <table>
+      <tr><th></th><th>Events</th><th>Rejected (short/long)</th></tr>
+      <tr><td>Eye</td><td id="cEyeEv">-</td><td id="cEyeRej">-</td></tr>
+      <tr><td>Jaw</td><td id="cJawEv">-</td><td id="cJawRej">-</td></tr>
+    </table>
+  </div>
+</section>
+
+<!-- ======================= CALIBRATE ======================= -->
+<section id="cal">
+  <div class="card">
+    <h2>Calibration assistant</h2>
+    <p class="muted">Records real signal statistics in two steps and <b>suggests</b> thresholds. Suggestions are a starting point: check them on the Live tab and adjust. Navigation is suppressed while recording.</p>
+    <div class="field"><label for="calCh">Channel</label>
+      <select id="calCh"><option value="eye">Eye</option><option value="jaw">Jaw</option></select></div>
+    <h3>Step 1 - rest (10 s)</h3>
+    <p class="muted">User relaxed, eyes open and blinking naturally, jaw relaxed.</p>
+    <button class="btn" id="calRest">Record rest</button> <span class="muted" id="calRestOut"></span>
+    <h3>Step 2 - intentional events (20 s)</h3>
+    <p class="muted">User performs 4-6 deliberate eye closures (eye) or jaw clenches (jaw), each held about 1 s.</p>
+    <button class="btn" id="calEvt">Record events</button> <span class="muted" id="calEvtOut"></span>
+    <h3>Suggestion</h3>
+    <div id="calSug" class="muted">Record both steps first.</div>
+    <div class="row" style="margin-top:8px">
+      <button class="btn primary" id="calApply" disabled>Apply suggestion</button>
+      <button class="btn" onclick="post('/api/calibrate',{action:'stop'})">Stop recording</button>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Baseline tools</h2>
+    <div class="row">
+      <button class="btn" onclick="post('/api/calibrate',{action:'capture',ch:'eye'})">Capture eye baseline</button>
+      <button class="btn" onclick="post('/api/calibrate',{action:'reset',ch:'eye'})">Reset eye filters</button>
+      <button class="btn" onclick="post('/api/calibrate',{action:'capture',ch:'jaw'})">Capture jaw baseline</button>
+      <button class="btn" onclick="post('/api/calibrate',{action:'reset',ch:'jaw'})">Reset jaw filters</button>
+    </div>
+    <p class="muted">Capture sets the baseline to the last ~0.5 s average - do it while the user is at rest.</p>
+  </div>
+  <div class="card">
+    <h2>Raw recording statistics</h2>
+    <table id="calTable"><tr><th>Samples</th><th>Duration</th><th>Act. min</th><th>Act. max</th><th>Act. mean</th><th>Act. SD</th><th>Events</th></tr>
+      <tr><td colspan="7" class="muted">No recording yet</td></tr></table>
+  </div>
+</section>
+
+<!-- ======================= SETTINGS ======================= -->
+<section id="settings">
+  <div class="banner" id="dirtyBanner" style="display:none">Changes are applied but <b>not saved</b>. They will be lost on power-off until you press Save.</div>
+  <form id="cfgForm" class="card" onsubmit="return false">
+    <h2>Eye-blink detection (NEXT)</h2>
+    <div id="eyeFields"></div>
+    <h2 style="margin-top:16px">Jaw-clench detection (SELECT)</h2>
+    <div id="jawFields"></div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn" id="btnApply">Apply</button>
+      <button class="btn primary" id="btnSave">Apply &amp; save</button>
+    </div>
+    <p class="muted" id="cfgReport"></p>
+  </form>
+  <div class="card">
+    <h2>Restore</h2>
+    <div class="row">
+      <button class="btn" onclick="post('/api/config/action',{action:'reload'}).then(loadConfig)">Reload saved</button>
+      <button class="btn danger" onclick="if(confirmDefaults())post('/api/config/action',{action:'defaults',save:'1'}).then(loadConfig)">Restore defaults &amp; save</button>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= PHRASES ======================= -->
+<section id="phrases">
+  <div class="card">
+    <h2>Phrase list</h2>
+    <div class="banner">Editing text changes what the OLED shows. It does <b>not</b> change the recorded audio. Each phrase plays the audio file with its track number (e.g. track 3 = /mp3/0003.mp3 on a DFPlayer SD card), so update the files separately.</div>
+    <div class="phr muted"><span>#</span><span>Text (max 40)</span><span>Track</span><span></span><span></span><span></span></div>
+    <div id="phrList"></div>
+    <div class="row" style="margin-top:8px">
+      <button class="btn" id="phrAdd">Add phrase</button>
+      <button class="btn primary" id="phrSave">Save phrases</button>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= SPEAKER ======================= -->
+<section id="speaker">
+  <div class="card">
+    <h2>Speaker unit</h2>
+    <div class="grid">
+      <div class="tile"><div class="k">Link</div><div class="v" id="sOnline">-</div></div>
+      <div class="tile"><div class="k">Audio backend</div><div class="v" id="sAudio">-</div></div>
+      <div class="tile"><div class="k">Signal (RSSI)</div><div class="v" id="sRssi">-</div></div>
+      <div class="tile"><div class="k">Uptime / restarts</div><div class="v" id="sUp">-</div></div>
+    </div>
+    <p class="muted" id="sNote"></p>
+  </div>
+  <div class="card">
+    <h2>Volume <span class="muted" id="volVal"></span></h2>
+    <input type="range" id="vol" min="0" max="30" step="1">
+    <div class="row" style="margin-top:8px">
+      <button class="btn" id="volSend">Send</button>
+      <button class="btn primary" id="volSave">Send &amp; save</button>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Play a phrase</h2>
+    <div class="row"><select id="playSel" style="flex:1"></select>
+      <button class="btn primary" id="playBtn">Play</button>
+      <button class="btn" onclick="post('/api/speaker',{action:'ping'})">Ping</button></div>
+  </div>
+  <div class="card">
+    <h2>Link measurements</h2>
+    <p class="muted">Measured on this device from SELECT/PING send to ACK (round trip), since boot.</p>
+    <table>
+      <tr><th>Sent</th><th>Acked</th><th>Failed</th><th>Retries</th><th>Bad pkts</th></tr>
+      <tr><td id="kSent">-</td><td id="kAck">-</td><td id="kFail">-</td><td id="kRetry">-</td><td id="kBad">-</td></tr>
+      <tr><th>Last RTT</th><th>Min</th><th>Avg</th><th>Max</th><th>Last ACK</th></tr>
+      <tr><td id="kRtt">-</td><td id="kMin">-</td><td id="kAvg">-</td><td id="kMax">-</td><td id="kLast">-</td></tr>
+    </table>
+  </div>
+</section>
+
+<!-- ======================= SYSTEM ======================= -->
+<section id="system">
+  <div class="card">
+    <h2>Diagnostics</h2>
+    <table>
+      <tr><td>Uptime</td><td id="yUp">-</td></tr>
+      <tr><td>Free heap</td><td id="yHeap">-</td></tr>
+      <tr><td>Sample rate (target 500 Hz)</td><td id="yRate">-</td></tr>
+      <tr><td>Sampling overruns</td><td id="yOvr">-</td></tr>
+      <tr><td>Wi-Fi clients</td><td id="yCli">-</td></tr>
+      <tr><td>Dashboard poll latency</td><td id="yLat">-</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h2>Wi-Fi password</h2>
+    <p class="muted">Network <b id="ySsid">Assistive_Comm</b>. Changing the password requires updating the Speaker Unit's secrets.h to match and rebooting both units.</p>
+    <div class="field"><label for="pw">New password (8-63)</label><input type="password" id="pw" autocomplete="new-password"></div>
+    <div class="row" style="margin-top:8px">
+      <button class="btn" id="pwSave">Save password</button>
+      <button class="btn danger" onclick="if(confirm('Reboot the Main unit now?'))post('/api/reboot',{})">Reboot</button>
+    </div>
+  </div>
+</section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const S = { cfg:null, tel:null, histSeq:0, buf:{eyeF:[],eyeB:[],eyeA:[],jawR:[],jawE:[]}, lastOk:0, polling:false, lat:0 };
+const HIST = 250; // 5 s at 50 Hz
+
+// ------------------------------------------------------------------ helpers
+function toast(msg, err){ const t=$('toast'); t.textContent=msg; t.className='toast'+(err?' err':''); t.style.display='block';
+  clearTimeout(toast.h); toast.h=setTimeout(()=>t.style.display='none', err?5000:2500); }
+async function post(url, data){
+  try{
+    const r = await fetch(url,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+      body:new URLSearchParams(data).toString()});
+    const j = await r.json();
+    if(!r.ok||!j.ok){ toast(j.error||('HTTP '+r.status), true); return null; }
+    toast(j.message||'OK'); return j;
+  }catch(e){ toast('No connection to NeuroCraft: '+e.message, true); return null; }
+}
+const fmt = (v,d=0) => (v===undefined||v===null)?'-':Number(v).toFixed(d);
+function pill(el, cls, text){ el.className='pill '+cls; el.innerHTML='<span class="dot"></span><span></span>'; el.lastChild.textContent=text; }
+function setText(id, t){ const e=$(id); if(e) e.textContent=t; }
+
+// ------------------------------------------------------------------ tabs
+$('tabs').addEventListener('click', e=>{
+  const b=e.target.closest('button'); if(!b) return;
+  document.querySelectorAll('nav button').forEach(x=>x.setAttribute('aria-selected', x===b));
+  document.querySelectorAll('section').forEach(s=>s.classList.toggle('active', s.id===b.dataset.tab));
+  if(b.dataset.tab==='settings'||b.dataset.tab==='phrases') loadConfig();
+  requestAnimationFrame(drawCharts);
+});
+
+// ------------------------------------------------------------------ charts (canvas, no libraries)
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function chart(canvasId, tipId, getSeries){
+  const c=$(canvasId), tip=$(tipId); let hoverX=null;
+  function draw(){
+    const dpr=window.devicePixelRatio||1, w=c.clientWidth, h=c.clientHeight;
+    if(!w) return;
+    if(c.width!==w*dpr){ c.width=w*dpr; c.height=h*dpr; }
+    const g=c.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,w,h);
+    const {lines, refs} = getSeries();
+    let lo=Infinity, hi=-Infinity;
+    lines.forEach(l=>l.data.forEach(v=>{ if(v<lo)lo=v; if(v>hi)hi=v; }));
+    refs.forEach(r=>{ if(r.v<lo)lo=r.v; if(r.v>hi)hi=r.v; });
+    if(!isFinite(lo)){ lo=0; hi=1; }
+    if(hi-lo<10){ const m=(hi+lo)/2; lo=m-5; hi=m+5; }
+    const pad=(hi-lo)*0.08; lo-=pad; hi+=pad;
+    const L=40, R=6, T=6, B=16, pw=w-L-R, ph=h-T-B;
+    const y=v=>T+ph*(1-(v-lo)/(hi-lo)), x=i=>L+pw*i/(HIST-1);
+    // recessive grid + axis labels
+    g.strokeStyle=css('--line'); g.lineWidth=1; g.fillStyle=css('--text-secondary'); g.font='10px system-ui';
+    for(let k=0;k<=3;k++){ const v=lo+(hi-lo)*k/3, yy=Math.round(y(v))+.5;
+      g.beginPath(); g.moveTo(L,yy); g.lineTo(w-R,yy); g.stroke(); g.fillText(Math.round(v),2,yy+3); }
+    g.fillText('-5 s',L,h-3); g.fillText('now',w-R-20,h-3);
+    // reference lines (threshold / release): dashed, text ink
+    refs.forEach(r=>{ g.setLineDash(r.dash||[5,4]); g.strokeStyle=css('--text-secondary'); g.lineWidth=1.5;
+      g.beginPath(); g.moveTo(L,y(r.v)); g.lineTo(w-R,y(r.v)); g.stroke(); g.setLineDash([]); });
+    // data lines, right-aligned so "now" is at the right edge
+    lines.forEach(l=>{ const off=HIST-l.data.length; g.strokeStyle=css(l.color); g.lineWidth=2; g.lineJoin='round';
+      g.beginPath(); l.data.forEach((v,i)=>{ const X=x(i+off), Y=y(v); i?g.lineTo(X,Y):g.moveTo(X,Y); }); g.stroke(); });
+    // hover crosshair + tooltip
+    if(hoverX!==null && hoverX>=L){
+      const i=Math.round((hoverX-L)/pw*(HIST-1)); g.strokeStyle=css('--text-secondary'); g.lineWidth=1;
+      g.beginPath(); g.moveTo(x(i)+.5,T); g.lineTo(x(i)+.5,T+ph); g.stroke();
+      let html='<div>'+((HIST-1-i)/50).toFixed(2)+' s ago</div>';
+      lines.forEach(l=>{ const off=HIST-l.data.length, v=l.data[i-off];
+        if(v!==undefined){ g.fillStyle=css(l.color); g.beginPath(); g.arc(x(i),y(v),4,0,7); g.fill();
+          html+='<div>'+l.name+': <b>'+Math.round(v)+'</b></div>'; } });
+      refs.forEach(r=>html+='<div>'+r.name+': '+Math.round(r.v)+'</div>');
+      tip.innerHTML=html; tip.style.display='block';
+      tip.style.left=Math.min(Math.max(hoverX+10,0), w-tip.offsetWidth)+'px'; tip.style.top='4px';
+    } else tip.style.display='none';
+  }
+  const move=e=>{ const r=c.getBoundingClientRect(); hoverX=(e.touches?e.touches[0].clientX:e.clientX)-r.left; draw(); };
+  c.addEventListener('pointermove',move); c.addEventListener('touchmove',move,{passive:true});
+  c.addEventListener('pointerleave',()=>{hoverX=null;draw();});
+  return draw;
+}
+const radio = n => document.querySelector('input[name='+n+']:checked').value;
+function legend(id, items){ $(id).innerHTML=items.map(i=>i.dash?'<span><i class="dash"></i>'+i.name+'</span>'
+  :'<span><i style="background:var('+i.color+')"></i>'+i.name+'</span>').join(''); }
+const drawEye = chart('cEye','tEye', ()=>{
+  const t=S.tel; if(!t) return {lines:[],refs:[]};
+  if(radio('eyeView')==='act'){ legend('lgEye',[{name:'Activation (polarity-corrected)',color:'--series-1'},{name:'Threshold / release',dash:1}]);
+    return {lines:[{name:'Activation',color:'--series-1',data:S.buf.eyeA}],
+            refs:[{name:'Threshold',v:t.eye.thr},{name:'Release',v:t.eye.rel,dash:[2,4]}]}; }
+  legend('lgEye',[{name:'Filtered',color:'--series-1'},{name:'Baseline',color:'--series-2'}]);
+  return {lines:[{name:'Filtered',color:'--series-1',data:S.buf.eyeF},{name:'Baseline',color:'--series-2',data:S.buf.eyeB}],refs:[]};
+});
+const drawJaw = chart('cJaw','tJaw', ()=>{
+  const t=S.tel; if(!t) return {lines:[],refs:[]};
+  if(radio('jawView')==='act'){ legend('lgJaw',[{name:'Envelope |raw - baseline|',color:'--series-1'},{name:'Threshold / release',dash:1}]);
+    return {lines:[{name:'Envelope',color:'--series-1',data:S.buf.jawE}],
+            refs:[{name:'Threshold',v:t.jaw.thr},{name:'Release',v:t.jaw.rel,dash:[2,4]}]}; }
+  legend('lgJaw',[{name:'Raw AD8232 output (50 Hz decimated)',color:'--series-1'}]);
+  return {lines:[{name:'Raw',color:'--series-1',data:S.buf.jawR}],refs:[{name:'Baseline',v:t.jaw.base,dash:[2,4]}]};
+});
+function drawCharts(){ if($('live').classList.contains('active')){ drawEye(); drawJaw(); } }
+document.querySelectorAll('input[name=eyeView],input[name=jawView]').forEach(r=>r.addEventListener('change',drawCharts));
+window.addEventListener('resize',drawCharts);
+
+// ------------------------------------------------------------------ telemetry
+function stateCls(s){ return s==='IDLE'?'':(s==='COOLDOWN'?'muted':''); }
+function render(t){
+  S.tel=t;
+  // Home
+  setText('hPhrase', t.phrase.text); setText('hPos', '('+(t.phrase.i+1)+' of '+t.phrase.n+')');
+  const st=t.status, bad=/OFFLINE|ERROR|FAILED|LEADS/.test(st), warn=/NO AUDIO|CALIB|BUSY|SENDING/.test(st);
+  pill($('hStatus'), bad?'bad':(warn?'warn':'ok'), st);
+  setText('hMain', 'Up '+fmtDur(t.up));
+  setText('hSpk', t.spk.online?('Online, audio '+t.spk.audio):(t.spk.known?'Offline':'Never connected'));
+  setText('hEye', !t.eye.en?'Disabled':(t.eye.sat?'Saturated':t.eye.state));
+  setText('hJaw', !t.jaw.en?'Disabled':((t.jaw.loP||t.jaw.loM)?'Leads off':(t.jaw.sat?'Saturated':t.jaw.state)));
+  setText('hTx', t.tx.seq? (t.tx.state==='DELIVERED'?(t.tx.spoken?'Spoken':'Delivered, '+t.tx.ack):t.tx.state) : 'None yet');
+  setText('hCfg', t.dirty?'Unsaved changes':'Saved');
+  $('dirtyBanner').style.display=t.dirty?'block':'none';
+  $('log').innerHTML = t.log.map(e=>'<div>'+fmtDur(e.ms/1000)+'  '+esc(e.t)+'</div>').join('') || '<span class="muted">No events yet</span>';
+  // Live
+  setText('lEyeState', t.eye.state+(t.eye.hold?' '+t.eye.hold+' ms':'')); setText('lJawState', t.jaw.state+(t.jaw.hold?' '+t.jaw.hold+' ms':''));
+  setText('eRaw',fmt(t.eye.raw)); setText('eFilt',fmt(t.eye.filt,1)); setText('eBase',fmt(t.eye.base,1));
+  setText('eAct',fmt(t.eye.act,1)); setText('eThr',fmt(t.eye.thr)+' / '+fmt(t.eye.rel));
+  setText('eNote', t.eye.flat?'Eye signal has been flat near 0 V for 3 s. Normal for a digital-output module with eyes open; otherwise check wiring.':'');
+  setText('jRaw',fmt(t.jaw.raw)); setText('jBase',fmt(t.jaw.base,1)); setText('jDev',fmt(t.jaw.dev,1));
+  setText('jEnv',fmt(t.jaw.env,1)); setText('jThr',fmt(t.jaw.thr)+' / '+fmt(t.jaw.rel));
+  setText('jLo', (t.jaw.loP||t.jaw.loM)?('OFF '+(t.jaw.loP?'LO+ ':'')+(t.jaw.loM?'LO-':'')):'Connected');
+  setText('jNoise', fmt(t.jaw.noise,1));
+  setText('cEyeEv',t.eye.events); setText('cEyeRej',t.eye.rejected); setText('cJawEv',t.jaw.events); setText('cJawRej',t.jaw.rejected);
+  // history buffers
+  const h=t.hist; ['eyeF','eyeB','eyeA','jawR','jawE'].forEach(k=>{ const b=S.buf[k]; b.push(...h[k]); if(b.length>HIST) b.splice(0,b.length-HIST); });
+  S.histSeq=h.seq;
+  drawCharts();
+  // Calibration stats
+  const c=t.cal;
+  if(c.n) $('calTable').rows[1].innerHTML=['n','dur','min','max','mean','std','events'].map(k=>'<td>'+(k==='dur'?(c.dur/1000).toFixed(1)+' s':fmt(c[k],k==='n'||k==='events'?0:1))+'</td>').join('');
+  // Speaker
+  setText('sOnline', t.spk.online?('Online ('+t.spk.ip+')'):(t.spk.known?'Offline, last seen '+fmtDur(t.spk.age/1000)+' ago':'Never connected'));
+  setText('sAudio', t.spk.audio); setText('sRssi', t.spk.online?t.spk.rssi+' dBm':'-'); setText('sUp', fmtDur(t.spk.up)+' / '+t.spk.restarts);
+  setText('sNote', t.spk.audio==='NONE'?'The speaker unit reports no audio hardware. Selections are delivered and acknowledged, but nothing is spoken.':'');
+  if(document.activeElement!==$('vol') && !$('vol').dataset.touched){ $('vol').value=t.spk.vol; setText('volVal', t.spk.vol+' / 30'); }
+  setText('kSent',t.tx.sent); setText('kAck',t.tx.acked); setText('kFail',t.tx.failed); setText('kRetry',t.tx.retries); setText('kBad',t.tx.bad);
+  setText('kRtt',t.tx.acked?t.tx.rtt+' ms':'-'); setText('kMin',t.tx.acked?t.tx.rttMin+' ms':'-'); setText('kAvg',t.tx.acked?t.tx.rttAvg+' ms':'-');
+  setText('kMax',t.tx.acked?t.tx.rttMax+' ms':'-'); setText('kLast',t.tx.seq?t.tx.ack:'-');
+  // System
+  setText('yUp',fmtDur(t.up)); setText('yHeap',(t.heap/1024).toFixed(1)+' KiB'); setText('yRate',t.rate+' Hz');
+  setText('yOvr',t.ovr); setText('yCli',t.ap.clients); setText('yLat',S.lat+' ms');
+  if(t.sim) $('simBanner').style.display='block';
+}
+function esc(s){ return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function fmtDur(s){ s=Math.floor(s); const h=Math.floor(s/3600), m=Math.floor(s%3600/60), x=s%60; return (h?h+'h ':'')+(h||m?m+'m ':'')+x+'s'; }
+
+async function poll(){
+  if(S.polling) return; S.polling=true;
+  const t0=performance.now();
+  try{
+    const r=await fetch('/api/telemetry?since='+S.histSeq,{cache:'no-store'});
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    const t=await r.json(); S.lat=Math.round(performance.now()-t0);
+    if(t.hist.seq<S.histSeq){ for(const k in S.buf) S.buf[k]=[]; } // main unit rebooted
+    render(t); S.lastOk=Date.now();
+    $('conn').textContent='live'; $('conn').style.color=css('--good');
+  }catch(e){
+    $('conn').textContent='disconnected'; $('conn').style.color=css('--bad');
+  }finally{ S.polling=false; }
+}
+setInterval(poll, 200);   // 5 Hz; each response carries every 50 Hz history sample since the last poll
+poll();
+
+// ------------------------------------------------------------------ settings form
+const FIELDS = {
+  eye:[
+    ['eyeEn','Eye input enabled','bool','en',''],
+    ['eyeThr','Threshold (counts above baseline)','num','thr','Activation that starts a candidate event. Calibrate.'],
+    ['eyeRel','Release threshold','num','rel','Must be below threshold (hysteresis).'],
+    ['eyePol','Polarity','pol','pol','+1 if closing the eye raises the signal, -1 if it lowers it.'],
+    ['eyeMin','Minimum hold (ms)','num','min','Holds shorter than this are treated as natural blinks. 20-5000.'],
+    ['eyeMax','Maximum hold (ms, 0 = off)','num','max','Longer holds are ignored (e.g. eyes closed resting).'],
+    ['eyeRelMs','Release confirm (ms)','num','relMs','Signal must stay below release this long. 0-1000.'],
+    ['eyeCool','Cooldown (ms)','num','cool','Dead time after a NEXT. 0-10000.'],
+    ['eyeSmooth','Smoothing time constant (ms)','num','smooth','0-500. Higher = smoother but slower.'],
+    ['eyeBase','Baseline time constant (ms)','num','base','200-60000. Baseline only adapts while idle.'],
+    ['eyeAdapt','Adaptive baseline','bool','adapt','Off = baseline changes only on Capture.'],
+  ],
+  jaw:[
+    ['jawEn','Jaw input enabled','bool','en',''],
+    ['jawThr','Envelope threshold (counts)','num','thr','Calibrate against the noise floor on the Live tab.'],
+    ['jawRel','Release threshold','num','rel','Must be below threshold.'],
+    ['jawMin','Activation duration (ms)','num','min','Clench must last this long. 20-5000.'],
+    ['jawMax','Maximum hold (ms, 0 = off)','num','max',''],
+    ['jawRelMs','Release confirm (ms)','num','relMs','0-1000.'],
+    ['jawCool','Cooldown (ms)','num','cool','Prevents repeated selections. 0-10000.'],
+    ['jawEnv','Envelope time constant (ms)','num','env','2-1000. Smooths the rectified signal.'],
+    ['jawBase','Baseline time constant (ms)','num','base','200-60000.'],
+    ['jawAdapt','Adaptive baseline','bool','adapt',''],
+  ]};
+function buildForm(){
+  for(const ch of ['eye','jaw']){
+    $(ch+'Fields').innerHTML = FIELDS[ch].map(([id,label,type,,help])=>{
+      const input = type==='bool'?'<select id="'+id+'"><option value="1">On</option><option value="0">Off</option></select>'
+        : type==='pol'?'<select id="'+id+'"><option value="1">+1</option><option value="-1">-1</option></select>'
+        : '<input type="number" inputmode="decimal" id="'+id+'" step="any">';
+      return '<div class="field"><label for="'+id+'">'+label+'</label>'+input+(help?'<small>'+help+'</small>':'')+'</div>';
+    }).join('');
+  }
+}
+buildForm();
+async function loadConfig(){
+  try{
+    const c=await (await fetch('/api/config',{cache:'no-store'})).json(); S.cfg=c;
+    for(const ch of ['eye','jaw']) FIELDS[ch].forEach(([id,,type,key])=>{
+      const v=c[ch][key]; $(id).value = type==='bool'?(v?'1':'0'):v; $(id).classList.remove('invalid'); });
+    setText('cfgReport', c.report+(c.dirty?' - unsaved changes':''));
+    setText('ySsid', c.ssid);
+    renderPhrases(c.phrases.map(p=>({text:p.text,track:p.track})));
+  }catch(e){ toast('Could not load configuration', true); }
+}
+function formData(){
+  const d={}; let ok=true;
+  for(const ch of ['eye','jaw']) FIELDS[ch].forEach(([id,,type])=>{
+    const el=$(id), v=el.value.trim();
+    const bad = type==='num' && (v===''||!isFinite(Number(v))||Number(v)<0);
+    el.classList.toggle('invalid',bad); if(bad) ok=false; d[id]=v; });
+  if(ok && Number(d.eyeRel)>=Number(d.eyeThr)){ $('eyeRel').classList.add('invalid'); toast('Eye release must be below the threshold',true); return null; }
+  if(ok && Number(d.jawRel)>=Number(d.jawThr)){ $('jawRel').classList.add('invalid'); toast('Jaw release must be below the threshold',true); return null; }
+  if(!ok){ toast('Fix the highlighted fields',true); return null; }
+  return d;
+}
+$('btnApply').onclick=async()=>{ const d=formData(); if(d && await post('/api/config',d)) loadConfig(); };
+$('btnSave').onclick=async()=>{ const d=formData(); if(d){ d.save='1'; if(await post('/api/config',d)) loadConfig(); } };
+function confirmDefaults(){ return confirm('Erase saved calibration and restore firmware defaults? Wi-Fi password is kept.'); }
+
+// ------------------------------------------------------------------ phrases
+let PHR=[];
+function renderPhrases(list){
+  if(list) PHR=list;
+  const max = S.cfg?S.cfg.limits.maxPhrases:16;
+  $('phrList').innerHTML = PHR.map((p,i)=>'<div class="phr"><span class="muted">'+(i+1)+'</span>'+
+    '<input type="text" maxlength="40" data-i="'+i+'" data-k="text" value="'+esc(p.text)+'">'+
+    '<input type="number" min="1" max="255" data-i="'+i+'" data-k="track" value="'+p.track+'">'+
+    '<button data-a="up" data-i="'+i+'" aria-label="Move up">&#8593;</button>'+
+    '<button data-a="down" data-i="'+i+'" aria-label="Move down">&#8595;</button>'+
+    '<button data-a="del" data-i="'+i+'" aria-label="Delete">&#10005;</button></div>').join('');
+  $('phrAdd').disabled = PHR.length>=max;
+  $('playSel').innerHTML = PHR.map((p,i)=>'<option value="'+(i+1)+'">'+(i+1)+'. '+esc(p.text)+'</option>').join('');
+}
+$('phrList').addEventListener('input',e=>{ const i=e.target.dataset.i; if(i!==undefined) PHR[i][e.target.dataset.k]=e.target.value; });
+$('phrList').addEventListener('click',e=>{
+  const b=e.target.closest('button'); if(!b) return; const i=+b.dataset.i;
+  if(b.dataset.a==='up'&&i>0) [PHR[i-1],PHR[i]]=[PHR[i],PHR[i-1]];
+  if(b.dataset.a==='down'&&i<PHR.length-1) [PHR[i+1],PHR[i]]=[PHR[i],PHR[i+1]];
+  if(b.dataset.a==='del'){ if(PHR.length<=1) return toast('At least one phrase is required',true); PHR.splice(i,1); }
+  renderPhrases();
+});
+$('phrAdd').onclick=()=>{ PHR.push({text:'New phrase',track:Math.min(255,PHR.length+1)}); renderPhrases(); };
+$('phrSave').onclick=async()=>{
+  const d={count:PHR.length,save:'1'};
+  for(let i=0;i<PHR.length;i++){
+    const t=String(PHR[i].text).trim(), k=Number(PHR[i].track);
+    if(!t||t.length>40||!/^[\x20-\x7E]+$/.test(t)) return toast('Phrase '+(i+1)+': 1-40 plain ASCII characters',true);
+    if(!Number.isInteger(k)||k<1||k>255) return toast('Phrase '+(i+1)+': track must be 1-255',true);
+    d['p'+i]=t; d['t'+i]=k;
+  }
+  if(await post('/api/phrases',d)) loadConfig();
+};
+
+// ------------------------------------------------------------------ speaker
+$('vol').addEventListener('input',e=>{ e.target.dataset.touched=1; setText('volVal', e.target.value+' / 30'); });
+$('volSend').onclick=async()=>{ await post('/api/speaker',{action:'volume',value:$('vol').value}); delete $('vol').dataset.touched; };
+$('volSave').onclick=async()=>{ await post('/api/speaker',{action:'volume',value:$('vol').value,save:'1'}); delete $('vol').dataset.touched; };
+$('playBtn').onclick=()=>post('/api/speaker',{action:'play',id:$('playSel').value});
+
+// ------------------------------------------------------------------ system
+$('pwSave').onclick=()=>{ const p=$('pw').value;
+  if(p.length<8||p.length>63||!/^[\x20-\x7E]+$/.test(p)) return toast('Password must be 8-63 printable ASCII characters',true);
+  post('/api/wifi',{password:p}).then(r=>{ if(r) $('pw').value=''; }); };
+
+// ------------------------------------------------------------------ calibration assistant
+const CAL={rest:null,evt:null,timer:null};
+function sleep(ms){ return new Promise(r=>setTimeout(r,ms)); }
+async function record(kind, seconds, outId){
+  const ch=$('calCh').value;
+  if(!await post('/api/calibrate',{action:'start',ch})) return;
+  $('calRest').disabled=$('calEvt').disabled=true;
+  for(let s=seconds;s>0;s--){ setText(outId,'recording... '+s+' s'); await sleep(1000); }
+  await post('/api/calibrate',{action:'stop'});
+  await poll();
+  const c=S.tel.cal; CAL[kind]={...c, ch};
+  setText(outId, 'max '+fmt(c.max,1)+', mean '+fmt(c.mean,1)+', SD '+fmt(c.std,1)+(kind==='evt'?', detector events '+c.events:''));
+  $('calRest').disabled=$('calEvt').disabled=false;
+  suggest();
+}
+function suggest(){
+  const r=CAL.rest, e=CAL.evt; $('calApply').disabled=true;
+  if(!r||!e) return;
+  if(r.ch!==e.ch){ $('calSug').textContent='Both steps must use the same channel.'; return; }
+  const noise=Math.max(r.max, r.mean+4*r.std), peak=e.max;
+  if(peak < noise*1.5 + 10){
+    $('calSug').innerHTML='<b>Not enough separation</b> between rest (up to '+fmt(noise,1)+') and events (peak '+fmt(peak,1)+
+      '). Check sensor placement / electrodes before relying on this channel.'; return; }
+  CAL.thr=Math.round(noise+0.4*(peak-noise)); CAL.rel=Math.round(noise+0.15*(peak-noise));
+  $('calSug').innerHTML='Suggested threshold <b>'+CAL.thr+'</b>, release <b>'+CAL.rel+'</b> (rest level '+fmt(noise,1)+
+    ', event peak '+fmt(peak,1)+'). The peak is the single largest event, so check smaller events still cross the threshold on the Live tab.';
+  $('calApply').disabled=false; CAL.ch=r.ch;
+}
+$('calRest').onclick=()=>record('rest',10,'calRestOut');
+$('calEvt').onclick=()=>record('evt',20,'calEvtOut');
+$('calApply').onclick=async()=>{ const p=CAL.ch==='eye'?'eye':'jaw'; const d={}; d[p+'Thr']=CAL.thr; d[p+'Rel']=CAL.rel;
+  if(await post('/api/config',d)){ loadConfig(); toast('Applied (not saved). Test it, then Apply & save in Settings.'); } };
+
+loadConfig();
+</script>
+</body>
+</html>
