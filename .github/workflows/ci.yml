@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shared code in sync
+        run: python3 tools/sync_shared.py --check
+      - name: Dashboard header up to date
+        run: python3 tools/build_dashboard.py --check
+      - name: Host unit tests
+        run: make -C tests/host test
+
+  esp32-compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Install core and libraries
+        run: |
+          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core install esp32:esp32@3.3.13 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli lib install "Adafruit SSD1306@2.5.18" "Adafruit GFX Library" "DFRobotDFPlayerMini@1.0.6"
+      - name: Placeholder secrets (CI only)
+        run: |
+          cp firmware/Main_ESP32_UserUnit/src/secrets.example.h firmware/Main_ESP32_UserUnit/src/secrets.h
+          cp firmware/Secondary_ESP32_SpeakerUnit/src/secrets.example.h firmware/Secondary_ESP32_SpeakerUnit/src/secrets.h
+      - name: Compile Main unit
+        run: arduino-cli compile --fqbn esp32:esp32:esp32doit-devkit-v1 --warnings all firmware/Main_ESP32_UserUnit
+      - name: Compile Speaker unit (no-audio backend)
+        run: arduino-cli compile --fqbn esp32:esp32:esp32doit-devkit-v1 --warnings all firmware/Secondary_ESP32_SpeakerUnit
+      - name: Compile Speaker unit (DFPlayer backend)
+        run: arduino-cli compile --fqbn esp32:esp32:esp32doit-devkit-v1 --warnings all --build-property "compiler.cpp.extra_flags=-DNC_AUDIO_BACKEND=1" firmware/Secondary_ESP32_SpeakerUnit
