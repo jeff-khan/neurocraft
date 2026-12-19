@@ -53,6 +53,7 @@ hardware/verification-log.md    measured hardware results (all PENDING today)
 
 ## Documentation
 
+0. [**Setup guide: parts, software, flashing**](docs/00-setup-guide.md) · [wiring diagram](hardware/diagrams/wiring.png)
 1. [Hardware audit: confirmed vs unknown](docs/01-hardware-audit.md)
 2. [System architecture & failure handling](docs/02-architecture.md)
 3. [Wiring, pin tables, power](docs/03-wiring.md)
